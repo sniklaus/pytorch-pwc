@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 
+import collections
 import cupy
 import re
 import torch
@@ -269,8 +270,22 @@ def cupy_kernel(strFunction, objVariables):
 # end
 
 @cupy.memoize(for_each_device=True)
-def cupy_launch(strFunction, strKernel):
+def cupy_compile(strFunction, strKernel):
     return cupy.RawKernel(strKernel, strFunction)
+# end
+
+def cupy_launch(strFunction, strKernel, objDevice):
+    def launch(**kwargs):
+        with cupy.cuda.Device(objDevice.index):
+            if 'stream' not in kwargs:
+                kwargs['stream'] = collections.namedtuple('Stream', 'ptr')(torch.cuda.current_stream(objDevice).cuda_stream)
+            # end
+
+            cupy_compile(strFunction, strKernel)(**kwargs)
+        # end
+    # end
+
+    return launch
 # end
 
 class _FunctionCorrelation(torch.autograd.Function):
@@ -289,7 +304,7 @@ class _FunctionCorrelation(torch.autograd.Function):
             cupy_launch('kernel_Correlation_rearrange', cupy_kernel('kernel_Correlation_rearrange', {
                 'input': one,
                 'output': rbot0
-            }))(
+            }), one.device)(
                 grid=tuple([ int((n + 16 - 1) / 16), one.shape[1], one.shape[0] ]),
                 block=tuple([ 16, 1, 1 ]),
                 args=[ cupy.int32(n), one.data_ptr(), rbot0.data_ptr() ]
@@ -299,7 +314,7 @@ class _FunctionCorrelation(torch.autograd.Function):
             cupy_launch('kernel_Correlation_rearrange', cupy_kernel('kernel_Correlation_rearrange', {
                 'input': two,
                 'output': rbot1
-            }))(
+            }), one.device)(
                 grid=tuple([ int((n + 16 - 1) / 16), two.shape[1], two.shape[0] ]),
                 block=tuple([ 16, 1, 1 ]),
                 args=[ cupy.int32(n), two.data_ptr(), rbot1.data_ptr() ]
@@ -310,7 +325,7 @@ class _FunctionCorrelation(torch.autograd.Function):
                 'rbot0': rbot0,
                 'rbot1': rbot1,
                 'top': output
-            }))(
+            }), one.device)(
                 grid=tuple([ output.shape[3], output.shape[2], output.shape[0] ]),
                 block=tuple([ 32, 1, 1 ]),
                 shared_mem=one.shape[1] * 4,
@@ -346,7 +361,7 @@ class _FunctionCorrelation(torch.autograd.Function):
                         'gradOutput': gradOutput,
                         'gradOne': gradOne,
                         'gradTwo': None
-                    }))(
+                    }), one.device)(
                         grid=tuple([ int((n + 512 - 1) / 512), 1, 1 ]),
                         block=tuple([ 512, 1, 1 ]),
                         args=[ cupy.int32(n), intSample, rbot0.data_ptr(), rbot1.data_ptr(), gradOutput.data_ptr(), gradOne.data_ptr(), None ]
@@ -363,7 +378,7 @@ class _FunctionCorrelation(torch.autograd.Function):
                         'gradOutput': gradOutput,
                         'gradOne': None,
                         'gradTwo': gradTwo
-                    }))(
+                    }), one.device)(
                         grid=tuple([ int((n + 512 - 1) / 512), 1, 1 ]),
                         block=tuple([ 512, 1, 1 ]),
                         args=[ cupy.int32(n), intSample, rbot0.data_ptr(), rbot1.data_ptr(), gradOutput.data_ptr(), None, gradTwo.data_ptr() ]
