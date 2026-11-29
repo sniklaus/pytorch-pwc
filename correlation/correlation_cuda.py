@@ -343,6 +343,7 @@ class _FunctionCorrelation(torch.autograd.Function):
     # end
 
     @staticmethod
+    @torch.autograd.function.once_differentiable
     def backward(self, gradOutput):
         one, two, rbot0, rbot1 = self.saved_tensors
 

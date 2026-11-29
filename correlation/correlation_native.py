@@ -88,6 +88,7 @@ class _FunctionCorrelation(torch.autograd.Function):
     # end
 
     @staticmethod
+    @torch.autograd.function.once_differentiable
     @torch.amp.custom_bwd(device_type='cuda')
     def backward(self, tenOutgrad):
         tenOne, tenTwo = self.saved_tensors

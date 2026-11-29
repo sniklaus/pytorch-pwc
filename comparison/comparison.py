@@ -37,4 +37,4 @@ for objImage in objImages:
     npyImages.append(numpy.array(objOutput))
 # end
 
-moviepy.ImageSequenceClip(sequence=npyImages, fps=1).write_gif(filename='comparison.gif', program='ImageMagick', opt='optimizeplus')
+moviepy.ImageSequenceClip(sequence=npyImages, fps=1).write_gif(filename='comparison.gif')

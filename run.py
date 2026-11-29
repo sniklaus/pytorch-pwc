@@ -3,15 +3,16 @@
 import getopt
 import math
 import numpy
+import os
 import PIL
 import PIL.Image
 import sys
 import torch
 
 try:
-    from .correlation import correlation_native # the native cost volume layer
-except:
-    sys.path.insert(0, './correlation'); import correlation_native # you should consider upgrading python
+    from .correlation import correlation_native as correlation # the native cost volume layer
+except ImportError:
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'correlation')); import correlation_native as correlation # you should consider upgrading python
 # end
 
 ##########################################################
@@ -55,11 +56,11 @@ def backwarp(tenInput, tenFlow):
     # end
 
     if objKey not in backwarp_tenPartial:
-        backwarp_tenPartial[objKey] = tenFlow.new_ones([ tenFlow.shape[0], 1, tenFlow.shape[2], tenFlow.shape[3] ])
+        backwarp_tenPartial[objKey] = tenFlow.new_ones([ 1, 1, tenFlow.shape[2], tenFlow.shape[3] ])
     # end
 
     tenFlow = torch.cat([ tenFlow[:, 0:1, :, :] * (2.0 / (tenInput.shape[3] - 1.0)), tenFlow[:, 1:2, :, :] * (2.0 / (tenInput.shape[2] - 1.0)) ], 1)
-    tenInput = torch.cat([ tenInput, backwarp_tenPartial[objKey] ], 1)
+    tenInput = torch.cat([ tenInput, backwarp_tenPartial[objKey].expand(tenFlow.shape[0], -1, -1, -1) ], 1)
 
     tenOutput = torch.nn.functional.grid_sample(input=tenInput, grid=(backwarp_tenGrid[objKey] + tenFlow).permute(0, 2, 3, 1), mode='bilinear', padding_mode='zeros', align_corners=True)
 
@@ -194,7 +195,7 @@ class Network(torch.nn.Module):
                     tenFlow = None
                     tenFeat = None
 
-                    tenVolume = torch.nn.functional.leaky_relu(input=correlation_native.FunctionCorrelation(tenOne=tenOne, tenTwo=tenTwo), negative_slope=0.1, inplace=False)
+                    tenVolume = torch.nn.functional.leaky_relu(input=correlation.FunctionCorrelation(tenOne=tenOne, tenTwo=tenTwo), negative_slope=0.1, inplace=False)
 
                     tenFeat = torch.cat([ tenVolume ], 1)
 
@@ -202,7 +203,7 @@ class Network(torch.nn.Module):
                     tenFlow = self.netUpflow(objPrevious['tenFlow'])
                     tenFeat = self.netUpfeat(objPrevious['tenFeat'])
 
-                    tenVolume = torch.nn.functional.leaky_relu(input=correlation_native.FunctionCorrelation(tenOne=tenOne, tenTwo=backwarp(tenInput=tenTwo, tenFlow=tenFlow * self.fltBackwarp)), negative_slope=0.1, inplace=False)
+                    tenVolume = torch.nn.functional.leaky_relu(input=correlation.FunctionCorrelation(tenOne=tenOne, tenTwo=backwarp(tenInput=tenTwo, tenFlow=tenFlow * self.fltBackwarp)), negative_slope=0.1, inplace=False)
 
                     tenFeat = torch.cat([ tenVolume, tenOne, tenFlow, tenFeat ], 1)
 
@@ -259,7 +260,7 @@ class Network(torch.nn.Module):
 
         self.netRefiner = Refiner()
 
-        self.load_state_dict({ strKey.replace('module', 'net'): tenWeight for strKey, tenWeight in torch.hub.load_state_dict_from_url(url='http://content.sniklaus.com/github/pytorch-pwc/network-' + args_strModel + '.pytorch', file_name='pwc-' + args_strModel).items() })
+        self.load_state_dict({ strKey.replace('module', 'net'): tenWeight for strKey, tenWeight in torch.hub.load_state_dict_from_url(url='https://content.sniklaus.com/github/pytorch-pwc/network-' + args_strModel + '.pytorch', file_name='pwc-' + args_strModel, weights_only=True).items() })
     # end
 
     def forward(self, tenOne, tenTwo):
@@ -316,8 +317,8 @@ def estimate(tenOne, tenTwo):
 ##########################################################
 
 if __name__ == '__main__':
-    tenOne = torch.FloatTensor(numpy.ascontiguousarray(numpy.array(PIL.Image.open(args_strOne))[:, :, ::-1].transpose(2, 0, 1).astype(numpy.float32) * (1.0 / 255.0)))
-    tenTwo = torch.FloatTensor(numpy.ascontiguousarray(numpy.array(PIL.Image.open(args_strTwo))[:, :, ::-1].transpose(2, 0, 1).astype(numpy.float32) * (1.0 / 255.0)))
+    tenOne = torch.FloatTensor(numpy.ascontiguousarray(numpy.array(PIL.Image.open(args_strOne).convert('RGB'))[:, :, ::-1].transpose(2, 0, 1).astype(numpy.float32) * (1.0 / 255.0)))
+    tenTwo = torch.FloatTensor(numpy.ascontiguousarray(numpy.array(PIL.Image.open(args_strTwo).convert('RGB'))[:, :, ::-1].transpose(2, 0, 1).astype(numpy.float32) * (1.0 / 255.0)))
 
     tenOutput = estimate(tenOne, tenTwo)
 
